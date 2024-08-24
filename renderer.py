@@ -1,0 +1,370 @@
+class Reader:
+    def __init__(self, in_stream):
+        self.in_stream = in_stream
+        self.line = None
+        self.pos = 0
+        self.lineNo = 0
+
+    def getPos(self):
+        if self.pos >= len(self.line):
+            self._toNextLine()
+        return self.pos
+
+    def readCharacter(self):
+        ch = self.peekCharacter()
+        self.pos = self.pos + 1
+        self._checkLineEnd()
+        return ch
+    
+    def peekCharacter(self):
+        if self.isEof():
+            return None
+        if self.line == None:
+            self._toNextLine()
+        self._checkLineEnd()
+        return self.line[self.pos]
+    
+    def peekLine(self):
+        return self.line
+
+    def peekMulti(self, n):
+        if self.isEof():
+            return None
+        c = self.peekCharacter()
+        if self.pos >= len(self.line) - n:
+            return self.line[self.pos:]
+        return self.line[self.pos:self.pos+n]
+    
+    def isEof(self):
+        return self.line == ""
+    
+    def cry(self, message):
+        raise ValueError("Error in line {} col {}: {}".format(self.lineNo, self.pos, message))
+    
+    def _checkLineEnd(self):
+        if self.pos >= len(self.line):
+            self._toNextLine()
+
+    def _toNextLine(self):
+        newline = self.in_stream.readline()
+        self.pos = 0
+        self.lineNo = self.lineNo + 1
+        if newline != "" and not newline.endswith('\n'): # no newline at end of file
+            newline = newline + '\n'
+        self.line = newline.replace('\t', '    ')
+
+
+def not_newline(char):
+    return char != "\n"
+
+
+class Lexer:
+    TOKEN_LINE_END = "line_end"
+    TOKEN_COMMENT = "comment"
+    TOKEN_SECTION_TITLE = "section_title"
+    TOKEN_META_BOUNDARY = "meta_boundary"
+    TOKEN_META_LINE = "meta_line"
+    TOKEN_CHORD = "chord"
+    TOKEN_TEXT = "text"
+    def __init__(self, reader):
+        self.reader = reader
+
+    def readToken(self):
+        if self.reader.isEof():
+            return None
+        ch = self.reader.peekCharacter()
+        if ch == "\n":
+            return self._readLineEnd()
+        if ch == "[":
+            return self._readChord()
+        if self.reader.getPos() == 0:
+            if ch == "%":
+                return self._readMetaLine()
+            if ch == "#":
+                return self._readSection()
+            if ch == "-":
+                if self.reader.peekMulti(3) == "---":
+                    return self._readMetaBoundary()
+            if ch == "/":
+                if self.reader.peekMulti(2) == "//":
+                    return self._readComment()
+                if self.reader.peekMulti(2) == "/*":
+                    return self._readMultiLineComment()
+        t = self._readText()
+        if t['value'] == "":
+            return self.readToken()
+        return t
+
+    def _readWhile(self, condition):
+        result = ""
+        while (not self.reader.isEof()) and condition(self.reader.peekCharacter()):
+            result = result + self.reader.readCharacter()
+        return result
+    
+    def _readLineEnd(self):
+        self.reader.readCharacter()
+        return {
+            'type': self.TOKEN_LINE_END,
+        }
+    
+    def _readChord(self):
+        # TODO test for actual legal chords
+        pos = self.reader.getPos()
+        self.reader.readCharacter()
+        chord = self._readWhile(lambda x: x != "]")
+        self.reader.readCharacter()
+        return {
+            'type': self.TOKEN_CHORD,
+            'value': chord.strip(),
+            'pos': pos,
+        }
+    
+    def _readMetaBoundary(self):
+        l = self.reader.peekLine()
+        if l.strip() != "---":
+            return self._readText()
+        self._readWhile(not_newline)
+        return {
+            'type': self.TOKEN_META_BOUNDARY,
+        }
+    
+    def _readMetaLine(self):
+        self.reader.readCharacter()
+        l = self._readWhile(not_newline)
+        parts = l.split(':', 1)
+        if len(parts) != 2:
+            self.reader.cry("Malformed metadata line: {}".format(l))
+        return {
+            'type': self.TOKEN_META_LINE,
+            'value': parts[1].strip(),
+            'name': parts[0].strip(),
+        }
+
+    def _readSection(self):
+        n = self.reader.readCharacter()
+        if n != '#':
+            self.reader.cry("expected #, got " + n)
+        section = self._readWhile(not_newline)
+        return {
+            'type': self.TOKEN_SECTION_TITLE,
+            'value': section.strip(),
+        }
+
+    def _readComment(self):
+        self.reader.readCharacter()
+        self.reader.readCharacter()
+        c = self._readWhile(not_newline)
+        return {
+            'type': self.TOKEN_COMMENT,
+            'value': c.strip(),
+        }
+
+    def _readMultiLineComment(self):
+        self.reader.readCharacter()
+        self.reader.readCharacter()
+        c = self._readWhile(lambda x: x != "*")
+        star = self.reader.readCharacter()
+        while self.reader.peekCharacter() != "/":
+            c = c + star + self._readWhile(lambda x: x != "*")
+            self.reader.readCharacter()
+        self.reader.readCharacter()
+        return {
+            'type': self.TOKEN_COMMENT,
+            'value': c.strip(),
+        }
+
+    def _readText(self):
+        text = self._readWhile(lambda x: x not in "[\n")
+        return {
+            'type': self.TOKEN_TEXT,
+            'value': text.rstrip(),
+        }
+
+class Parser:
+    LINE_CONTENT_NONE = 0x00
+    LINE_CONTENT_CHORDS = 0x01
+    LINE_CONTENT_LYRICS = 0x02
+    LINE_CONTENT_BOTH = 0x03
+
+    def __init__(self, lexer):
+        self.lexer = lexer
+        self.pushback = []
+    
+    def _getToken(self):
+        if len(self.pushback) > 0:
+            return self.pushback.pop()
+        return self.lexer.readToken()
+
+    def _putBackToken(self, token):
+        self.pushback.append(token)
+
+    def parseDocument(self):
+        self.skipEmptyLines()
+        return {
+            'metadata': self.parseMetadata(),
+            'content': self.parseTabLines(),
+        }
+    
+    def skipEmptyLines(self):
+        t = self._getToken()
+        while t['type'] == Lexer.TOKEN_LINE_END:
+            t = self._getToken()
+        self._putBackToken(t)
+        return
+
+    
+    def parseMetadata(self):
+        t = self._getToken()
+        if t['type'] != Lexer.TOKEN_META_BOUNDARY:
+            self._putBackToken(t)
+            return {}
+        metadata = {}
+        t = self._getToken()
+        while t['type'] != Lexer.TOKEN_META_BOUNDARY:
+            if t['type'] == Lexer.TOKEN_META_LINE:
+                metadata[t['name']] = t['value']
+            t = self._getToken()
+        return metadata
+    
+    def parseTabLines(self):
+        lines = []
+        chordBuffer = []
+
+        nextToken = self._getToken()
+        while nextToken != None:
+            tType = nextToken['type']
+            if tType == Lexer.TOKEN_SECTION_TITLE:
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                lines.append({
+                    'type': 'section',
+                    'text': nextToken['value'],
+                })
+            if tType == Lexer.TOKEN_COMMENT:
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                lines.append({
+                    'type': 'comment',
+                    'text': nextToken['value'],
+                })
+            if tType == Lexer.TOKEN_LINE_END:
+                # empty line
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+
+            line = []
+            lineContent = self.LINE_CONTENT_NONE
+            while tType != Lexer.TOKEN_LINE_END:
+                if tType == Lexer.TOKEN_CHORD:
+                    lineContent = lineContent | self.LINE_CONTENT_CHORDS
+                if tType == Lexer.TOKEN_TEXT:
+                    lineContent = lineContent | self.LINE_CONTENT_LYRICS
+                line.append(nextToken)
+                nextToken = self._getToken()
+                if nextToken == None:
+                    if len(chordBuffer) > 0:
+                        lines.append(self.processChords(chordBuffer))
+                        chordBuffer = []
+                    return lines
+                tType = nextToken['type']
+            if lineContent == self.LINE_CONTENT_BOTH:
+                # process any previous chord-only lines, then process the current mixed line
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
+                lines.append(self.processMixed(line))
+            if lineContent == self.LINE_CONTENT_CHORDS:
+                # process any previous chord-only lines, then buffer the current chord line
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
+                chordBuffer = line
+            if lineContent == self.LINE_CONTENT_LYRICS:
+                # if previous chord-only line is on record, process it together with the 
+                # current lyric line, otherwise just emit lyrics
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChordsWithLyrics(chordBuffer, line))
+                    chordBuffer = []
+                else:
+                    lines.append(self.processLyrics(line))
+            nextToken = self._getToken()
+            if nextToken == None:
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
+                if len(chordBuffer) > 0:
+                    lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
+                return lines
+            tType = nextToken['type']
+        if len(chordBuffer) > 0:
+            lines.append(self.processChords(chordBuffer))
+        return lines
+    
+    def processChords(self, chords):
+        return {
+            'type': 'chords',
+            'items': [self.makeChord(chord) for chord in chords],
+        }
+
+    def makeChord(self, chordToken):
+        # TODO enrich with metadata
+        return {
+            'chord': chordToken['value']
+        }
+    def makeLyric(self, textToken):
+        return {
+            'line': textToken['value'] if isinstance(textToken, dict) else textToken,
+        }
+
+    def processChordsWithLyrics(self, chords, lyrics):
+        pos = 0
+        items = []
+        lyric_line = " ".join([l['value'] for l in lyrics])
+
+        for c in chords:
+            if c['pos'] <= pos:
+                items.append(self.makeChord(c))
+            else:
+                if c['pos'] > len(lyric_line):
+                    if pos < len(lyric_line):
+                        items.append(self.makeLyric(lyric_line[pos:]))
+                        pos = len(lyric_line)
+                    items.append(self.makeChord(c))
+                else:
+                    items.append(self.makeLyric(lyric_line[pos:c['pos']]))
+                    items.append(self.makeChord(c))
+                    pos = c['pos']
+
+        if pos < len(lyric_line):
+            items.append(self.makeLyric(lyric_line[pos:]))
+        return items
+
+    def processMixed(self, mixed):
+        return {
+            'type': 'lyrics-annotated',
+            'items': [self.makeChord(i) if i['type'] == Lexer.TOKEN_CHORD else self.makeLyric(i) for i in mixed],
+        }
+
+    def processLyrics(self, lyrics):
+        return {
+            'type': 'lyrics',
+            'items': [self.makeLyric(l) for l in lyrics],
+        }
+
+class Transformer:
+    pass
+
+if __name__ == '__main__':
+    from optparse import OptionParser
+    parser = OptionParser()
+    parser.add_option('-f', '--file', dest='file', type='string',
+                      help="Path of tabdown file")
+    (opts, args) = parser.parse_args()
+
+    with open(opts.file) as tdfile:
+        reader = Reader(tdfile)
+        lexie = Lexer(reader)
+        parser = Parser(lexie)
+        import pprint
+        pprint.pprint(parser.parseDocument())
