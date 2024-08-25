@@ -6,10 +6,6 @@
 % instrument : ukulele
 ---
 
-sectionless lyric
-[Am] [Bm] [Cm]
-sectionless lyric
-
 # Intro
 [Cm] [A#] [Fm] [Gm]
 [Cm] [A#] [Fm] [G#]

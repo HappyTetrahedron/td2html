@@ -91,7 +91,7 @@ class Lexer:
                 if self.reader.peekMulti(2) == "/*":
                     return self._readMultiLineComment()
         t = self._readText()
-        if t['value'] == "":
+        if t['value'].isspace():
             return self.readToken()
         return t
 
@@ -177,7 +177,7 @@ class Lexer:
         text = self._readWhile(lambda x: x not in "[\n")
         return {
             'type': self.TOKEN_TEXT,
-            'value': text.rstrip(),
+            'value': text,
         }
 
 class Parser:
@@ -252,21 +252,8 @@ class Parser:
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
 
-            line = []
-            lineContent = self.LINE_CONTENT_NONE
-            while tType != Lexer.TOKEN_LINE_END:
-                if tType == Lexer.TOKEN_CHORD:
-                    lineContent = lineContent | self.LINE_CONTENT_CHORDS
-                if tType == Lexer.TOKEN_TEXT:
-                    lineContent = lineContent | self.LINE_CONTENT_LYRICS
-                line.append(nextToken)
-                nextToken = self._getToken()
-                if nextToken == None:
-                    if len(chordBuffer) > 0:
-                        lines.append(self.processChords(chordBuffer))
-                        chordBuffer = []
-                    return lines
-                tType = nextToken['type']
+            line, lineContent = self.parseSongLine(nextToken)
+
             if lineContent == self.LINE_CONTENT_BOTH:
                 # process any previous chord-only lines, then process the current mixed line
                 if len(chordBuffer) > 0:
@@ -301,6 +288,23 @@ class Parser:
             lines.append(self.processChords(chordBuffer))
         return lines
     
+    def parseSongLine(self, token):
+        line = []
+        lineContent = self.LINE_CONTENT_NONE
+        nextToken = token
+        tType = nextToken['type']
+        while tType != Lexer.TOKEN_LINE_END:
+            if tType == Lexer.TOKEN_CHORD:
+                lineContent = lineContent | self.LINE_CONTENT_CHORDS
+            if tType == Lexer.TOKEN_TEXT:
+                lineContent = lineContent | self.LINE_CONTENT_LYRICS
+            line.append(nextToken)
+            nextToken = self._getToken()
+            tType = nextToken['type'] if nextToken != None else Lexer.TOKEN_LINE_END
+        
+        return line, lineContent
+
+    
     def processChords(self, chords):
         return {
             'type': 'chords',
@@ -320,7 +324,7 @@ class Parser:
     def processChordsWithLyrics(self, chords, lyrics):
         pos = 0
         items = []
-        lyric_line = " ".join([l['value'] for l in lyrics])
+        lyric_line = "".join([l['value'] for l in lyrics])
 
         for c in chords:
             if c['pos'] <= pos:
@@ -338,7 +342,10 @@ class Parser:
 
         if pos < len(lyric_line):
             items.append(self.makeLyric(lyric_line[pos:]))
-        return items
+        return {
+            'type': 'lyrics-annotated',
+            'items': items,
+        }
 
     def processMixed(self, mixed):
         return {
@@ -352,8 +359,60 @@ class Parser:
             'items': [self.makeLyric(l) for l in lyrics],
         }
 
-class Transformer:
-    pass
+class HtmlTransformer:
+    def __init__(self):
+        self.foo = "bar"
+    
+    def transform(self, ast):
+        if 'metadata' in ast:
+            self.transformMeta(ast['metadata'])
+        if 'content' in ast:
+            self.transformContent(ast['content'])
+    
+    def transformMeta(self, meta):
+        if 'title' in meta:
+            print("<h1>{}</h1>".format(meta['title']))
+    
+    def transformContent(self, content):
+        for line in content:
+            if line['type'] == 'lyrics':
+                self.transformLyricLine(line['items'])
+            if line['type'] == 'lyrics-annotated':
+                self.transformAnnotatedLine(line['items'])
+            if line['type'] == 'chords':
+                self.transformChordsLine(line['items'])
+            if line['type'] == 'section':
+                self.transformSectionTitle(line['text'])
+            if line['type'] == 'comment':
+                self.transformComment(line['text'])
+    
+    def transformLyricLine(self, line):
+        fullLine = "".join([item['line'] for item in line])
+        print("<p class=\"lyrics\">{}</p>".format(fullLine))
+
+    def transformSectionTitle(self, title):
+        print("<h2>{}</h2>".format(title))
+
+    def transformComment(self, text):
+        print("<p class=\"comment\">{}</p>".format(text.replace("\n", "</br>")))
+
+    def transformChordsLine(self, line):
+        renderedLine = ""
+        for chord in line:
+            renderedLine = renderedLine + self.formatChord(chord)
+        print("<p class=\"chords\">{}</p>".format(renderedLine))
+
+    def transformAnnotatedLine(self, line):
+        renderedLine = ""
+        for part in line:
+            if 'line' in part:
+                renderedLine = renderedLine + part['line']
+            if 'chord' in part:
+                renderedLine = renderedLine + self.formatChord(part, 'sup')
+        print("<p class=\"annotated\">{}</p>".format(renderedLine))
+    
+    def formatChord(self, chord, tag='span'):
+        return "<{} class=\"chord\">{}</{}>".format(tag, chord['chord'], tag)
 
 if __name__ == '__main__':
     from optparse import OptionParser
@@ -366,5 +425,5 @@ if __name__ == '__main__':
         reader = Reader(tdfile)
         lexie = Lexer(reader)
         parser = Parser(lexie)
-        import pprint
-        pprint.pprint(parser.parseDocument())
+        renderer = HtmlTransformer()
+        renderer.transform(parser.parseDocument())
