@@ -180,14 +180,53 @@ class Lexer:
             'value': text,
         }
 
+
+chordIndices = {
+    'C': 0,
+    'D': 2,
+    'E': 4,
+    'F': 5,
+    'G': 7,
+    'A': 9,
+    'B': 11,
+}
+sharp = '#'
+flat = 'b'
+def getScaleIndexFor(chord):
+    if len(chord) < 1:
+        return None
+    chordLetter = chord[0:1]
+    index = chordIndices.get(chordLetter, -1)
+    if index == -1:
+        return None
+    if len(chord) < 2:
+        return index
+    annot = chord[1:2]
+    if annot in sharp:
+        return (index + 1) % 12
+    if annot in flat:
+        return (index + 11) % 12
+    return index
+
+
 class Parser:
     LINE_CONTENT_NONE = 0x00
     LINE_CONTENT_CHORDS = 0x01
     LINE_CONTENT_LYRICS = 0x02
     LINE_CONTENT_BOTH = 0x03
 
+    LINE_ITEM_TYPE_CHORD = "chord"
+    LINE_ITEM_TYPE_LYRIC = "lyric"
+    LINE_TYPE_CHORDS = "chords"
+    LINE_TYPE_LYRICS = "lyrics"
+    LINE_TYPE_LYRICS_WITH_CHORDS = "lyrics-annotated"
+    LINE_TYPE_COMMENT = "comment"
+    LINE_TYPE_SECTION = "section"
+
+
     def __init__(self, lexer):
         self.lexer = lexer
+        self.sectionIndex = 0
         self.pushback = []
     
     def _getToken(self):
@@ -237,14 +276,16 @@ class Parser:
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
                 lines.append({
-                    'type': 'section',
+                    'type': self.LINE_TYPE_SECTION,
                     'text': nextToken['value'],
+                    'index': self.sectionIndex,
                 })
+                self.sectionIndex = self.sectionIndex + 1
             if tType == Lexer.TOKEN_COMMENT:
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
                 lines.append({
-                    'type': 'comment',
+                    'type': self.LINE_TYPE_COMMENT,
                     'text': nextToken['value'],
                 })
             if tType == Lexer.TOKEN_LINE_END:
@@ -307,17 +348,24 @@ class Parser:
     
     def processChords(self, chords):
         return {
-            'type': 'chords',
+            'type': self.LINE_TYPE_CHORDS,
             'items': [self.makeChord(chord) for chord in chords],
         }
 
     def makeChord(self, chordToken):
         # TODO enrich with metadata
-        return {
-            'chord': chordToken['value']
+        ch = {
+            'type': self.LINE_ITEM_TYPE_CHORD,
+            'chord': chordToken['value'],
         }
+        si = getScaleIndexFor(chordToken['value'])
+        if si != None:
+            ch['scale-index'] = si
+        return ch
+
     def makeLyric(self, textToken):
         return {
+            'type': self.LINE_ITEM_TYPE_LYRIC,
             'line': textToken['value'] if isinstance(textToken, dict) else textToken,
         }
 
@@ -343,19 +391,19 @@ class Parser:
         if pos < len(lyric_line):
             items.append(self.makeLyric(lyric_line[pos:]))
         return {
-            'type': 'lyrics-annotated',
+            'type': self.LINE_TYPE_LYRICS_WITH_CHORDS,
             'items': items,
         }
 
     def processMixed(self, mixed):
         return {
-            'type': 'lyrics-annotated',
+            'type': self.LINE_TYPE_LYRICS_WITH_CHORDS,
             'items': [self.makeChord(i) if i['type'] == Lexer.TOKEN_CHORD else self.makeLyric(i) for i in mixed],
         }
 
     def processLyrics(self, lyrics):
         return {
-            'type': 'lyrics',
+            'type': self.LINE_TYPE_LYRICS,
             'items': [self.makeLyric(l) for l in lyrics],
         }
 
@@ -426,4 +474,7 @@ if __name__ == '__main__':
         lexie = Lexer(reader)
         parser = Parser(lexie)
         renderer = HtmlTransformer()
-        renderer.transform(parser.parseDocument())
+        import json
+        import sys
+        json.dump(parser.parseDocument(), sys.stdout)
+        # renderer.transform(parser.parseDocument())
