@@ -275,6 +275,7 @@ class Parser:
             if tType == Lexer.TOKEN_SECTION_TITLE:
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
                 lines.append({
                     'type': self.LINE_TYPE_SECTION,
                     'text': nextToken['value'],
@@ -284,6 +285,7 @@ class Parser:
             if tType == Lexer.TOKEN_COMMENT:
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
                 lines.append({
                     'type': self.LINE_TYPE_COMMENT,
                     'text': nextToken['value'],
@@ -292,6 +294,7 @@ class Parser:
                 # empty line
                 if len(chordBuffer) > 0:
                     lines.append(self.processChords(chordBuffer))
+                    chordBuffer = []
 
             line, lineContent = self.parseSongLine(nextToken)
 
@@ -327,6 +330,7 @@ class Parser:
             tType = nextToken['type']
         if len(chordBuffer) > 0:
             lines.append(self.processChords(chordBuffer))
+            chordBuffer = []
         return lines
     
     def parseSongLine(self, token):
