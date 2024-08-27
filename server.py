@@ -19,7 +19,7 @@ def dir():
     for file in files:
         metaCount = 0
         data = {
-            'path': file.rstrip(TABDOWN_FILE_EXT)
+            'path': file[:-3]
         }
         with open(os.path.join(mypath, file)) as content:
             l = "\n"
