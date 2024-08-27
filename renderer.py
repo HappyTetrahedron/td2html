@@ -364,7 +364,7 @@ class Parser:
         }
         si = getScaleIndexFor(chordToken['value'])
         if si != None:
-            ch['scale-index'] = si
+            ch['scale_index'] = si
         return ch
 
     def makeLyric(self, textToken):
