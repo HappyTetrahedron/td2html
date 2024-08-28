@@ -384,13 +384,15 @@ class Parser:
             else:
                 if c['pos'] > len(lyric_line):
                     if pos < len(lyric_line):
-                        items.append(self.makeLyric(lyric_line[pos:]))
+                        items.append(self.makeLyric(lyric_line[pos:] + " " * (c['pos'] - len(lyric_line))))
                         pos = len(lyric_line)
+                    else:
+                        items.append(self.makeLyric(" " * (c['pos'] - pos)))
                     items.append(self.makeChord(c))
                 else:
                     items.append(self.makeLyric(lyric_line[pos:c['pos']]))
                     items.append(self.makeChord(c))
-                    pos = c['pos']
+                pos = c['pos']
 
         if pos < len(lyric_line):
             items.append(self.makeLyric(lyric_line[pos:]))
