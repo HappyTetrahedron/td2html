@@ -1,3 +1,6 @@
+import sys
+import json
+
 class Reader:
     def __init__(self, in_stream):
         self.in_stream = in_stream
@@ -414,8 +417,8 @@ class Parser:
         }
 
 class HtmlTransformer:
-    def __init__(self):
-        self.foo = "bar"
+    def __init__(self, output):
+        self.output = output
     
     def transform(self, ast):
         if 'metadata' in ast:
@@ -442,19 +445,19 @@ class HtmlTransformer:
     
     def transformLyricLine(self, line):
         fullLine = "".join([item['line'] for item in line])
-        print("<p class=\"lyrics\">{}</p>".format(fullLine))
+        print("<p class=\"lyrics\">{}</p>".format(fullLine), self.output)
 
     def transformSectionTitle(self, title):
-        print("<h2>{}</h2>".format(title))
+        print("<h2>{}</h2>".format(title), self.output)
 
     def transformComment(self, text):
-        print("<p class=\"comment\">{}</p>".format(text.replace("\n", "</br>")))
+        print("<p class=\"comment\">{}</p>".format(text.replace("\n", "</br>")), self,output)
 
     def transformChordsLine(self, line):
         renderedLine = ""
         for chord in line:
             renderedLine = renderedLine + self.formatChord(chord)
-        print("<p class=\"chords\">{}</p>".format(renderedLine))
+        print("<p class=\"chords\">{}</p>".format(renderedLine), self.output)
 
     def transformAnnotatedLine(self, line):
         renderedLine = ""
@@ -463,24 +466,31 @@ class HtmlTransformer:
                 renderedLine = renderedLine + part['line']
             if 'chord' in part:
                 renderedLine = renderedLine + self.formatChord(part, 'sup')
-        print("<p class=\"annotated\">{}</p>".format(renderedLine))
+        print("<p class=\"annotated\">{}</p>".format(renderedLine), self.output)
     
     def formatChord(self, chord, tag='span'):
         return "<{} class=\"chord\">{}</{}>".format(tag, chord['chord'], tag)
+
+
+class JsonTransformer:
+    def __init__(self, output):
+        self.output = output
+    
+    def transform(self, ast):
+        return json.dump(ast, self.output)
 
 if __name__ == '__main__':
     from optparse import OptionParser
     parser = OptionParser()
     parser.add_option('-f', '--file', dest='file', type='string',
                       help="Path of tabdown file")
+    parser.add_option('-o', '--output', dest='output', type='string', default='html',
+                      help="Output format - 'html' or 'json'")
     (opts, args) = parser.parse_args()
 
     with open(opts.file) as tdfile:
         reader = Reader(tdfile)
         lexie = Lexer(reader)
         parser = Parser(lexie)
-        renderer = HtmlTransformer()
-        import json
-        import sys
-        json.dump(parser.parseDocument(), sys.stdout)
-        # renderer.transform(parser.parseDocument())
+        renderer = HtmlTransformer(sys.stdout) if opts.output == "html" else JsonTransformer(sys.stdout)
+        renderer.transform(parser.parseDocument())

@@ -1,6 +1,6 @@
 ---
-% title : I Also Move On (Sintel's Song)
-% artist: idk
+% title : I Move On (Sintel's Song)
+% artist: Jan Morgenstern
 % tuning : standard
 % capo : no
 % instrument : ukulele
@@ -67,29 +67,3 @@ I move on,    forever longing for the home
 I found in your eyes
      [G#]  [Fm]               [Cm]
 your voice saw me through the night
-
-# Unit Tests
-// There'd be a bunch of extra chord changes, but I simplified it
-
-       [Cm] [G#]                 [D#]    [A#]
-As the dawn   breaks through the night
-I move on,    forever longing for the home
-[Gm]    [G#]    [D#]   [G]
-[Gm]    [G#]    [D#]   [G]
-         your voice saw me through the night
-         
-[Bm]  []  [notachord]   [6]
-can i % with special characters
-
-These lyrics / have [Dm]slashes / because [Am]// not a comment
-
-
-   s    [Cm]ba
-
-/*
-try to play it as smoothly as possible
-duh [Bm]
-
-*/
-
-ack
