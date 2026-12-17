@@ -184,34 +184,6 @@ class Lexer:
         }
 
 
-chordIndices = {
-    'C': 0,
-    'D': 2,
-    'E': 4,
-    'F': 5,
-    'G': 7,
-    'A': 9,
-    'B': 11,
-}
-sharp = '#'
-flat = 'b'
-def getScaleIndexFor(chord):
-    if len(chord) < 1:
-        return None
-    chordLetter = chord[0:1]
-    index = chordIndices.get(chordLetter, -1)
-    if index == -1:
-        return None
-    if len(chord) < 2:
-        return index
-    annot = chord[1:2]
-    if annot in sharp:
-        return (index + 1) % 12
-    if annot in flat:
-        return (index + 11) % 12
-    return index
-
-
 class Parser:
     LINE_CONTENT_NONE = 0x00
     LINE_CONTENT_CHORDS = 0x01
@@ -365,9 +337,6 @@ class Parser:
             'type': self.LINE_ITEM_TYPE_CHORD,
             'chord': chordToken['value'],
         }
-        si = getScaleIndexFor(chordToken['value'])
-        if si != None:
-            ch['scale_index'] = si
         return ch
 
     def makeLyric(self, textToken):
